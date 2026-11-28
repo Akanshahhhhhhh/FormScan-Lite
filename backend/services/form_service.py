@@ -228,7 +228,8 @@ def _prepare(text, source, target):
         if not _has_script(text, source):
             return None
         if target == "en":
-            text = " ".join(w for w in text.split() if _has_script(w, source))
+            text = " ".join(w for w in text.split()
+                            if _has_script(w, source) or any(c.isdigit() for c in w))
     return text if _worth_translating(text) else None
 
 
@@ -245,7 +246,7 @@ def translate_blocks(blocks, source, target):
         parts = [b["label"], b["value"]] if b["type"] == "field" else [b["text"]]
         for p in parts:
             send = _prepare(p, source, target)
-            if send is not None and send not in seen:
+            if send is not None and send not in seen and _glossary_lookup(send, source, target) is None:
                 seen.add(send)
                 wanted.append(send)
 
@@ -284,6 +285,9 @@ def translate_blocks(blocks, source, target):
         send = _prepare(text, source, target)
         if send is None:
             return text, None
+        fixed = _glossary_lookup(send, source, target)
+        if fixed is not None:
+            return fixed, None
         return done.get(send, (None, "Not translated"))
 
     for blk in blocks:
@@ -341,3 +345,64 @@ def process_form(image_path, language, target_language=None):
         translate_blocks(blocks, language, target_language)
         result["timing_ms"]["translate"] = round((time.time() - t1) * 1000)
     return result
+
+
+# ------------------------------------------------------------ polish: glossary, border marks
+import re as _re
+
+# Common one-word values. The model turns a single word into odd text (ஆண் -> "The man").
+_GLOSSARY = {
+    ("ta", "en"): {
+        "ஆண்": "Male", "பெண்": "Female", "திருநங்கை": "Transgender",
+        "இல்லை": "Nil", "ஆண் குழந்தை": "Male", "பெண் குழந்தை": "Female",
+    },
+    ("bn", "en"): {
+        "পুরুষ": "Male", "মহিলা": "Female", "নারী": "Female", "ছেলে": "Male", "মেয়ে": "Female",
+    },
+}
+
+
+def _glossary_lookup(text, source, target):
+    """Fixed English word for a common one-word value, or None."""
+    table = _GLOSSARY.get((source, target))
+    if not table or not isinstance(text, str):
+        return None
+    key = text.replace("\u200c", "").strip().strip(".:,;|/ ").strip()
+    return table.get(key)
+
+
+# Table borders are read as "|" by Tesseract. Remove them (standalone or at the edges).
+_PIPE_TOKEN = _re.compile(r"(?:(?<=\s)|^)[|\u00a6]+(?=\s|$)")
+
+
+def _clean_marks(s):
+    if not isinstance(s, str):
+        return s
+    s = _PIPE_TOKEN.sub("", s)
+    s = s.strip(" |\u00a6")
+    return _re.sub(r"[ \t]{2,}", " ", s)
+
+
+def _clean_result(result):
+    if not isinstance(result, dict):
+        return result
+    if isinstance(result.get("text"), str):
+        result["text"] = "\n".join(_clean_marks(line) for line in result["text"].split("\n"))
+    for b in result.get("blocks") or []:
+        for k in ("label", "value", "text"):
+            if isinstance(b.get(k), str):
+                b[k] = _clean_marks(b[k])
+        tr = b.get("translated")
+        if isinstance(tr, dict):
+            for k, v in list(tr.items()):
+                if isinstance(v, str):
+                    tr[k] = _clean_marks(v)
+    return result
+
+
+_process_form_raw = process_form
+
+
+def process_form(image_path, language, target_language=None):
+    """Same as before, then removes table border marks from the result."""
+    return _clean_result(_process_form_raw(image_path, language, target_language))

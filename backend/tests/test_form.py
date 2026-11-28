@@ -320,3 +320,45 @@ def test_batch_failure_falls_back_to_one_by_one(monkeypatch):
     assert blocks[0]["translated"]["text"] == "one:Name"
     assert blocks[1]["translated"]["text"] == "one:Address line"
     assert blocks[0]["translation_error"] is None
+
+
+# ---------------------------------------------------------------- polish tests
+def test_glossary_word_is_not_sent_to_the_model(monkeypatch):
+    sent = []
+
+    def fake_batch(texts, source, target):
+        sent.extend(texts)
+        return ["T:" + t for t in texts]
+    monkeypatch.setattr(form_service, "translate_batch", fake_batch)
+    blocks = [{"type": "field", "label": "Name", "value": "\u0b86\u0ba3\u0bcd\u200c",
+               "text": "Name: x"}]
+    form_service.translate_blocks(blocks, "ta", "en")
+    assert blocks[0]["translated"]["value"] == "Male"      # fixed word, ZWNJ ignored
+    assert all("\u0b86\u0ba3\u0bcd" not in t for t in sent)
+
+
+def test_numbers_stay_in_a_mixed_line():
+    text = "12, \u0b95\u0bbe\u0ba8\u0bcd\u0ba4\u0bbf \u0ba4\u0bc6\u0bb0\u0bc1, Chennai"
+    sent = form_service._prepare(text, "ta", "en")
+    assert sent.startswith("12,")
+    assert "Chennai" not in sent
+
+
+def test_clean_marks_removes_table_border_marks():
+    assert form_service._clean_marks("| Arun Kumar") == "Arun Kumar"
+    assert form_service._clean_marks("Name | | Arun") == "Name Arun"
+    assert form_service._clean_marks("a/b 12|5") == "a/b 12|5"      # not a border
+    assert form_service._clean_marks(None) is None
+
+
+def test_process_form_cleans_border_marks(monkeypatch):
+    raw = {"text": "Name | | Arun\n| 12/05/2020",
+           "blocks": [{"type": "field", "label": "Name", "value": "| Arun Kumar",
+                       "text": "Name: | Arun Kumar",
+                       "translated": {"label": "Name", "value": "| Arun Kumar"}}]}
+    monkeypatch.setattr(form_service, "_process_form_raw", lambda p, l, t=None: raw)
+    out = form_service.process_form("x.png", "en")
+    b = out["blocks"][0]
+    assert b["value"] == "Arun Kumar" and b["text"] == "Name: Arun Kumar"
+    assert b["translated"]["value"] == "Arun Kumar"
+    assert out["text"] == "Name Arun\n12/05/2020"
