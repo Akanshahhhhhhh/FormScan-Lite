@@ -1,9 +1,9 @@
 # FormScan-Lite Backend API Contract
 
-Last updated: 2026-11-25. Backend: Flask, `http://127.0.0.1:5000` (CORS is on).
+Last updated: 2026-11-28. Backend: Flask, `http://127.0.0.1:5000` (CORS is on).
 Languages used everywhere: `en` (English), `bn` (Bengali), `ta` (Tamil).
 
-Status: **OCR, Translate, TTS, Audio, Feedback, FAQ, Chat and Health are built and tested.** The new Chat endpoint (`POST /api/chat`) is in **section 8** at the end.
+Status: **OCR, Translate, TTS, Audio, Feedback, FAQ, Chat, Form processing and Health are built and tested.** The new Chat endpoint (`POST /api/chat`) is in **section 8**, and the new Form processing endpoint (`POST /api/form/process`) is in **section 9** at the end.
 
 The React frontend uses its own URL names (for example `/api/ocr/extract`). Those are built in too: see **section 7**. The frontend code needs no change.
 
@@ -314,3 +314,102 @@ Errors (the `code` here is in capital letters):
 | `QUESTION_TOO_LONG` | 400 | more than 300 characters |
 | `UNSUPPORTED_LANGUAGE` | 400 | language is not en, bn or ta |
 | `CHAT_FAILED` | 500 | something crashed on the server, ask the user to try again |
+
+---
+
+## 9. Form processing: read a form image, get lines, boxes and label:value pairs
+
+`POST /api/form/process`
+
+This is separate from section 1 (`/api/ocr`, "text processing"). It reads a photo or scan
+of a form, groups the words into lines, finds label and value pairs, gives each line a
+box (so the frontend can draw it on the image), and can translate every block.
+
+**Request** (`multipart/form-data`)
+
+| Field | Required | Meaning |
+|---|---|---|
+| `image` | yes | png, jpg or jpeg, max 10 MB |
+| `language` | no (default `en`) | language of the form: `en`, `bn` or `ta` |
+| `target_language` | no | `en`, `bn` or `ta`. If given (and different from `language`), every block is translated |
+
+**Response 200**
+
+```json
+{
+  "language": "ta",
+  "target_language": "en",
+  "engine": "tesseract",
+  "line_count": 35,
+  "text": "all lines, one per line",
+  "confidence": 0.766,
+  "confidence_level": "medium",
+  "warning": "Medium confidence: please double-check names, dates and amounts.",
+  "timing_ms": { "ocr": 2716, "translate": 14806 },
+  "blocks": [
+    {
+      "id": 20,
+      "type": "field",
+      "label": "Name of Mother /",
+      "value": "...",
+      "text": "Name of Mother /: ...",
+      "box": { "x": 33, "y": 364, "w": 115, "h": 12 },
+      "confidence": 0.816,
+      "translated": { "label": "Name of Mother /", "value": "Name" },
+      "translation_error": null
+    },
+    {
+      "id": 1,
+      "type": "text",
+      "label": null,
+      "value": "...",
+      "text": "...",
+      "box": { "x": 40, "y": 49, "w": 52, "h": 7 },
+      "confidence": 0.477,
+      "translated": { "text": "Thittai Parachak" },
+      "translation_error": null
+    }
+  ]
+}
+```
+
+Block fields:
+
+- `type`: `field` (a label and a value were found on the line) or `text` (a plain line).
+  For a `text` block, `label` is `null`.
+- `box`: pixels in the ORIGINAL image you sent. `x`, `y` = top-left corner, `w` = width, `h` = height.
+- `confidence`: 0 to 1 for this line. The top-level `confidence` is for the whole form.
+  `confidence_level` is `low`, `medium` or `high`. When it is not `high`, `warning` has a short
+  message to show to the user.
+- `translated` and `translation_error` are only there when `target_language` was sent.
+  A `field` block gets `{label, value}`, a `text` block gets `{text}`.
+  `translation_error` is `null` when it worked, or a short message. One failed block does not
+  fail the request.
+
+What is translated, what is not:
+
+- Numbers, dates and IDs (mostly digits) are kept as they are.
+- Lines that are already English, and single symbols, are kept as they are.
+- For a bilingual line (English / Tamil) going to English, only the Tamil words are translated.
+- If a form has too many blocks, the extra ones are skipped with
+  `translation_error: "Skipped: too many blocks on this form"`.
+- The first request after the server starts also loads the translation model, so it is slow.
+  After that, a form with about 35 blocks takes about 15 seconds on the demo laptop (CPU).
+
+**Errors** (always `{ "error": "...", "code": "..." }`, see "Error format")
+
+| HTTP | code | When |
+|---|---|---|
+| 400 | `MISSING_IMAGE` | no `image` field |
+| 400 | `INVALID_FILE_TYPE` | not png, jpg or jpeg |
+| 400 | `UNSUPPORTED_LANGUAGE` | `language` is not en, bn or ta |
+| 400 | `UNSUPPORTED_TARGET` | `target_language` is not en, bn or ta |
+| 400 | `INVALID_IMAGE` | the file is not a valid image |
+| 413 | `FILE_TOO_LARGE` | image bigger than 10 MB |
+| 500 | `FORM_FAILED` | something else went wrong (see `logs/app.log`) |
+
+Example:
+
+```
+curl -X POST http://127.0.0.1:5000/api/form/process -F "image=@form.jpg" -F "language=ta" -F "target_language=en"
+```

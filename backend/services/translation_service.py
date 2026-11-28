@@ -113,7 +113,7 @@ def _load_model(key):
     return _models[key]
 
 
-def _generate_texts(key, prepared):
+def _generate_texts(key, prepared, num_beams=None):
     """Run the model on already-preprocessed sentences. Returns decoded strings."""
     import torch
 
@@ -133,7 +133,7 @@ def _generate_texts(key, prepared):
             use_cache=USE_CACHE,
             min_length=0,
             max_length=MAX_LENGTH,
-            num_beams=NUM_BEAMS,
+            num_beams=num_beams or NUM_BEAMS,
             num_return_sequences=1,
         )
 
@@ -244,3 +244,62 @@ def translate(text, source, target):
         "target_lang": target,
         "model": MODEL_NAMES[key],
     }
+
+
+def translate_many(texts, source, target, batch_size=8, num_beams=2):
+    """Translate a list of short texts (for example form blocks) in a few big batches.
+
+    Returns a list of translated strings, same order and same length as texts.
+    A blank or non-text item gives "". Same errors as translate().
+    Fewer beams (2 instead of 5) and bigger batches make this much faster.
+    """
+    if source not in LANG_CODES or target not in LANG_CODES:
+        raise TranslationError("unsupported_language", "Languages must be one of: en, bn, ta.")
+    if source == target:
+        raise TranslationError("same_language", "Source and target language must be different.")
+
+    texts = list(texts)
+    out = [""] * len(texts)
+    pieces, owner = [], []
+    for n, text in enumerate(texts):
+        if not isinstance(text, str) or not text.strip():
+            continue
+        sub, _layout = split_text(text[:MAX_CHARS])
+        for sentence in sub:
+            pieces.append(sentence)
+            owner.append(n)
+    if not pieces:
+        return out
+
+    key = _model_key(source, target)
+    src_code, tgt_code = LANG_CODES[source], LANG_CODES[target]
+    processor = _get_processor()
+    results = [""] * len(pieces)
+    # short pieces together = less padding = faster
+    order = sorted(range(len(pieces)), key=lambda i: len(pieces[i]))
+
+    with _lock:
+        try:
+            for i in range(0, len(order), batch_size):
+                idx = order[i:i + batch_size]
+                batch = [pieces[j] for j in idx]
+                prepared = processor.preprocess_batch(batch, src_lang=src_code, tgt_lang=tgt_code)
+                decoded = _generate_texts(key, prepared, num_beams=num_beams)
+                done = processor.postprocess_batch(decoded, lang=tgt_code)
+                if len(done) != len(batch):
+                    raise TranslationError(
+                        "translation_failed", "Translation returned the wrong number of sentences."
+                    )
+                for j, text in zip(idx, done):
+                    results[j] = text
+        except TranslationError:
+            processor.reset_placeholders()
+            raise
+        except Exception as exc:  # noqa: BLE001
+            processor.reset_placeholders()
+            logger.exception("Batch translation failed")
+            raise TranslationError("translation_failed", "Translation failed: " + str(exc)[:300]) from exc
+
+    for j, n in enumerate(owner):
+        out[n] = (out[n] + " " + results[j]).strip()
+    return out

@@ -115,6 +115,22 @@ docs/API_CONTRACT.md     full API description for the frontend
 - Answers come only from the FAQ text, so they are only as good as the FAQ entries (see "FAQ data" above).
 - The question text is sent to Google Gemini. Do not send personal document text to `/api/chat`.
 
+## Form processing notes
+
+- New feature, separate from text processing (`/api/ocr`). Files: `services/form_service.py`,
+  `routes/form_routes.py`, `tests/test_form.py`. `ocr_service.py` is not changed.
+- `POST /api/form/process` with `image`, `language` (en, bn, ta) and optional `target_language`.
+  Full description: `docs/API_CONTRACT.md`, section 9.
+- Translation uses `translate_many` in `services/translation_service.py`: all blocks go to the
+  model in a few big batches (2 beams) instead of one call per block. Blocks that are English,
+  numbers or symbols are not sent.
+- Speed on the test Tamil form (35 blocks, laptop CPU): 77 s at first, 24 s after skipping
+  blocks that need no translation, 15 s with batching. The first request after start loads the model.
+- Tests: `python -m pytest tests/test_form.py` (they use fake translation, no internet needed).
+- Limits: a blank or low quality photo gives low confidence and wrong words (for example a
+  misread Tamil letter gives a wrong English word). Label and value pairs are best on a filled,
+  printed form. Handwriting is not supported.
+
 ## Known limits
 
 - **Handwriting vs printed forms.** The datasets used for this project are handwritten, but real government forms are mostly printed. Real handwritten test samples scored low confidence (Bengali 0.33, Tamil 0.53), and the app shows a warning when confidence is low. Testing on real printed forms and tuning the confidence thresholds is still to do.

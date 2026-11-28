@@ -30,6 +30,8 @@ app.register_blueprint(faq_bp)
 app.register_blueprint(health_bp)
 app.register_blueprint(compat_bp)
 app.register_blueprint(chat_bp)
+from routes.form_routes import form_bp
+app.register_blueprint(form_bp)
 
 
 def warm_up_chatbot():
