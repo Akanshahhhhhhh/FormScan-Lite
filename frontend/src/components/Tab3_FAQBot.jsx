@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { askFaq } from '../services/api';
 import LanguageSelect from './LanguageSelect';
+import LoadingButton from './LoadingButton';
+import ResultSkeleton from './ResultSkeleton';
 import AudioPlayer from './AudioPlayer';
 import FeedbackButtons from './FeedbackButtons';
 import { defaultsFor, useLang } from '../i18n/LanguageContext';
@@ -68,11 +70,13 @@ export default function Tab3_FAQBot() {
         ))}
       </div>
 
-      <button className="btn" onClick={() => handleAsk()} disabled={!question.trim() || loading}>
-        {loading ? t('faq.loading') : t('faq.ask')}
-      </button>
+      <LoadingButton onClick={() => handleAsk()} disabled={!question.trim() || loading}
+        busy={loading} busyLabel={t('faq.loading')}>
+        {t('faq.ask')}
+      </LoadingButton>
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {loading && <ResultSkeleton lines={4} />}
 
       {result && result.matched && (
         <div className="result">

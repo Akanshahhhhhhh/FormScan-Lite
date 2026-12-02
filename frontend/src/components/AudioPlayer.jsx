@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { generateSpeech, resolveAudioUrl } from '../services/api';
 import { USE_MOCK } from '../utils/constants';
 import { useLang } from '../i18n/LanguageContext';
+import LoadingButton from './LoadingButton';
 
 export default function AudioPlayer({ text, language }) {
   const { t, langLabel } = useLang();
@@ -37,9 +38,10 @@ export default function AudioPlayer({ text, language }) {
   return (
     <div className="audio">
       {!url && (
-        <button className="btn btn-secondary" onClick={handleListen} disabled={loading}>
-          {loading ? t('audio.loading') : t('audio.listen', { lang: langLabel(language) })}
-        </button>
+        <LoadingButton className="btn btn-secondary" onClick={handleListen} disabled={loading}
+          busy={loading} busyLabel={t('audio.loading')}>
+          {t('audio.listen', { lang: langLabel(language) })}
+        </LoadingButton>
       )}
       {url && <audio controls autoPlay src={url} />}
       {mockNote && <p className="hint">{t('audio.mock')}</p>}

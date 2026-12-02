@@ -229,11 +229,14 @@ input[type='file']::file-selector-button {
   border: 2px solid var(--primary);
   cursor: pointer;
 }
+.btn, .btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); }
 .btn { background: var(--primary); color: #fff; }
 .btn:hover:not(:disabled) { background: var(--primary-strong); border-color: var(--primary-strong); }
 .btn-secondary { background: var(--surface); color: var(--primary); }
 .btn-secondary:hover:not(:disabled) { background: var(--primary-tint); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Busy buttons are disabled but stay fully visible, with a spinner */
+button[aria-busy='true'], button[aria-busy='true']:disabled { opacity: 1; cursor: progress; }
 
 .btn-small {
   font: inherit;
@@ -355,6 +358,98 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .panel { padding: var(--s5) var(--s4); border-radius: var(--r-card); }
   .btn, .btn-secondary { width: 100%; }
+}
+
+/* ---------- Icons ---------- */
+.icon { width: 20px; height: 20px; flex: none; }
+
+/* Tabs: icon beside the label on large screens */
+.tab { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: 0; }
+
+/* ---------- Photo picker (replaces the browser's English-only file input) ---------- */
+/* !important: the general input[type='file'] rule above is more specific */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important; height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important; margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.image-picker { margin-bottom: var(--s4); }
+.drop-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--s1);
+  padding: var(--s5) var(--s4);
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--r-card);
+  background: var(--marigold-tint);
+}
+.drop-icon {
+  display: grid;
+  place-items: center;
+  width: 52px; height: 52px;
+  margin-bottom: var(--s1);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--primary);
+}
+.drop-icon .icon { width: 26px; height: 26px; }
+.drop-title { font-weight: 600; }
+.drop-empty .hint { max-width: 36ch; }
+.picked { margin: 0; }
+.picked .preview { margin-bottom: var(--s1); }
+.picked figcaption { overflow-wrap: anywhere; }
+.picker-buttons { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.picker-buttons > button { flex: 0 1 auto; }
+.camera-only { display: none !important; }
+@media (pointer: coarse) {
+  .camera-only { display: inline-flex !important; }
+}
+
+/* ---------- Loading ---------- */
+.spinner {
+  width: 18px; height: 18px;
+  flex: none;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.skeleton { display: grid; gap: var(--s2); margin-top: var(--s5); padding: var(--s4); border-radius: var(--r-control); background: var(--sunken); }
+.skeleton-line {
+  height: 12px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--line) 0%, #f3ece2 50%, var(--line) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-line:nth-child(2) { width: 85%; }
+.skeleton-line:nth-child(3) { width: 65%; }
+.skeleton-line:nth-child(4) { width: 75%; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* ---------- Phones: icon above a short label in the bottom navigation ---------- */
+@media (max-width: 640px) {
+  .tab { flex-direction: column; gap: 2px; padding: 6px var(--s1); min-height: 56px; font-size: var(--text-xs); }
+  .tab .icon { width: 22px; height: 22px; }
+  .tab-label { line-height: 1.25; text-align: center; }
+  .picker-buttons > button { flex: 1 1 0; width: auto; padding: 10px var(--s3); }
+}
+@media (max-width: 380px) {
+  .navbar-inner { padding: var(--s3); gap: var(--s2); }
+  .brand { font-size: 1.15rem; }
+  .brand-mark span { width: 30px; height: 30px; font-size: 0.95rem; }
+  .brand-mark span + span { margin-left: -10px; }
+  .panel { padding: var(--s4) var(--s3); }
+  .picker-buttons > button { flex: 1 1 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

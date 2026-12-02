@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { translateText } from '../services/api';
 import LanguageSelect from './LanguageSelect';
+import LoadingButton from './LoadingButton';
+import ResultSkeleton from './ResultSkeleton';
 import AudioPlayer from './AudioPlayer';
 import FeedbackButtons from './FeedbackButtons';
 import { useLang } from '../i18n/LanguageContext';
@@ -72,11 +74,13 @@ export default function Tab2_Translate() {
       />
       <p className="hint">{t('tr.chars', { n: text.length, max: MAX_CHARS })}</p>
 
-      <button className="btn" onClick={handleTranslate} disabled={!text.trim() || loading}>
-        {loading ? t('translate.loading') : t('translate.button')}
-      </button>
+      <LoadingButton onClick={handleTranslate} disabled={!text.trim() || loading}
+        busy={loading} busyLabel={t('translate.loading')}>
+        {t('translate.button')}
+      </LoadingButton>
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {loading && <ResultSkeleton />}
 
       {result && (
         <div className="result">

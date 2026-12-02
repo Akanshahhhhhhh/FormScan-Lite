@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { extractText, translateText } from '../services/api';
 import { ALLOWED_TYPES, LOW_CONFIDENCE, MAX_FILE_MB } from '../utils/constants';
+import ImagePicker from './ImagePicker';
+import LoadingButton from './LoadingButton';
+import ResultSkeleton from './ResultSkeleton';
 import LanguageSelect from './LanguageSelect';
 import ConfidenceBar from './ConfidenceBar';
 import AudioPlayer from './AudioPlayer';
@@ -82,19 +85,17 @@ export default function Tab1_ReadDocument() {
 
       <div className="row">
         <LanguageSelect id="doc-lang" label={t('read.docLang')} value={docLang} onChange={setDocLang} />
-        <label className="field" htmlFor="doc-file">
-          <span className="field-label">{t('read.photo')}</span>
-          <input id="doc-file" type="file" accept={ALLOWED_TYPES.join(',')} onChange={handleFile} />
-        </label>
       </div>
 
-      {preview && <img className="preview" src={preview} alt={t('read.previewAlt')} />}
+      <ImagePicker id="doc-file" label={t('read.photo')} file={file} preview={preview} onChange={handleFile} />
 
-      <button className="btn" onClick={handleRead} disabled={!file || loading}>
-        {loading === 'ocr' ? t('read.loading') : t('read.button')}
-      </button>
+      <LoadingButton onClick={handleRead} disabled={!file || !!loading}
+        busy={loading === 'ocr'} busyLabel={t('read.loading')}>
+        {t('read.button')}
+      </LoadingButton>
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {loading === 'ocr' && <ResultSkeleton lines={4} />}
 
       {ocr && text && (
         <div className="result">
@@ -114,10 +115,13 @@ export default function Tab1_ReadDocument() {
 
           <div className="row row-end">
             <LanguageSelect id="target-lang" label={t('translateTo')} value={targetLang} onChange={setTargetLang} exclude={docLang} />
-            <button className="btn" onClick={handleTranslate} disabled={!text.trim() || loading}>
-              {loading === 'translate' ? t('translate.loading') : t('translate.button')}
-            </button>
+            <LoadingButton onClick={handleTranslate} disabled={!text.trim() || !!loading}
+              busy={loading === 'translate'} busyLabel={t('translate.loading')}>
+              {t('translate.button')}
+            </LoadingButton>
           </div>
+
+          {loading === 'translate' && <ResultSkeleton />}
 
           {translation && (
             <div className="result-inner">

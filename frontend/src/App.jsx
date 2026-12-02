@@ -6,6 +6,7 @@ import Tab1_ReadDocument from './components/Tab1_ReadDocument';
 import Tab2_Translate from './components/Tab2_Translate';
 import Tab3_FAQBot from './components/Tab3_FAQBot';
 import { useLang } from './i18n/LanguageContext';
+import { IconDocument, IconQuestion, IconTranslate } from './components/Icons';
 
 export default function App() {
   const { t, chosen, pickerOpen } = useLang();
@@ -15,9 +16,9 @@ export default function App() {
   if (!chosen) return <LanguagePicker />;
 
   const tabs = [
-    { id: 'read', label: t('tab.read') },
-    { id: 'translate', label: t('tab.translate') },
-    { id: 'faq', label: t('tab.faq') },
+    { id: 'read', label: t('tab.read'), icon: <IconDocument /> },
+    { id: 'translate', label: t('tab.translate'), icon: <IconTranslate /> },
+    { id: 'faq', label: t('tab.faq'), icon: <IconQuestion /> },
   ];
 
   return (

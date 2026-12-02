@@ -9,7 +9,8 @@ export default function TabContainer({ tabs, active, onChange }) {
           className={`tab ${active === tab.id ? 'tab-active' : ''}`}
           onClick={() => onChange(tab.id)}
         >
-          {tab.label}
+          {tab.icon}
+          <span className="tab-label">{tab.label}</span>
         </button>
       ))}
     </nav>
