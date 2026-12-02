@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { askFaq } from '../services/api';
+import { useEffect, useRef, useState } from 'react';
+import { askChat } from '../services/api';
 import LanguageSelect from './LanguageSelect';
 import LoadingButton from './LoadingButton';
 import ResultSkeleton from './ResultSkeleton';
 import AudioPlayer from './AudioPlayer';
 import FeedbackButtons from './FeedbackButtons';
 import { defaultsFor, useLang } from '../i18n/LanguageContext';
+
+// Longest question the chat endpoint accepts (API_CONTRACT.md section 8)
+const MAX_QUESTION = 300;
 
 // Example questions that match an entry in the FAQ set
 const EXAMPLES = {
@@ -21,6 +24,7 @@ export default function Tab3_FAQBot() {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const busy = useRef(false);
 
   // Ask in the interface language by default
   useEffect(() => {
@@ -29,17 +33,23 @@ export default function Tab3_FAQBot() {
   }, [uiLang]);
 
   const handleAsk = async (q = question) => {
-    if (!q.trim()) return;
+    if (!q.trim() || busy.current) return;
+    busy.current = true;
     setQuestion(q);
     setLoading(true);
     setError('');
     setResult(null);
     try {
-      setResult(await askFaq(q, language));
+      // POST /api/chat: the answer is written from the matching FAQ entries
+      setResult({ ...(await askChat(q.trim(), language)), askedIn: language });
     } catch (e) {
-      setError(e.message);
+      const key = `err.${e.code}`;
+      const text = t(key, { max: MAX_QUESTION });
+      setError(text === key ? e.message : text);
+    } finally {
+      busy.current = false;
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -54,6 +64,7 @@ export default function Tab3_FAQBot() {
         rows={3}
         placeholder={t('faq.placeholder')}
         value={question}
+        maxLength={MAX_QUESTION}
         onChange={(e) => setQuestion(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
@@ -78,18 +89,37 @@ export default function Tab3_FAQBot() {
       {error && <p className="error" role="alert">{error}</p>}
       {loading && <ResultSkeleton lines={4} />}
 
-      {result && result.matched && (
+      {result && result.known && (
         <div className="result">
-          {result.question && <p className="matched-q">{t('faq.closest', { q: result.question })}</p>}
-          <p className={`output text-${language}`}>{result.answer}</p>
-          <AudioPlayer text={result.answer} language={language} />
-          <FeedbackButtons feature="faq" details={{ question, language }} />
+          <p className={`output text-${result.askedIn}`}>{result.answer}</p>
+          {result.sources.length > 0 && (
+            <div className="sources">
+              <h3>{t('faq.sources')}</h3>
+              <ul>
+                {result.sources.map((s, i) => {
+                  const url = Array.isArray(s.urls) ? s.urls.find((u) => /^https?:\/\//.test(u)) : null;
+                  const title = s.question || s.faq_id || t('faq.source');
+                  return (
+                    <li key={s.faq_id || i}>
+                      {url
+                        ? <a href={url} target="_blank" rel="noopener noreferrer">{title}</a>
+                        : <span>{title}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          <AudioPlayer text={result.answer} language={result.askedIn} />
+          <FeedbackButtons feature="chat" details={{ question, language: result.askedIn, text: result.answer }} />
         </div>
       )}
 
-      {result && !result.matched && (
+      {result && !result.known && (
         <div className="result result-empty">
-          <p>{t('faq.none')}</p>
+          {/* The server's own "not found" message, already in the chosen language */}
+          <p className={`text-${result.askedIn}`}>{result.answer || t('faq.none')}</p>
+          <p className="hint">{t('faq.noneHint')}</p>
         </div>
       )}
     </section>

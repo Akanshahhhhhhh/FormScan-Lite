@@ -1,11 +1,11 @@
 # FormScan-Lite Backend API Contract
 
-Last updated: 2026-10-25. Backend: Flask, `http://127.0.0.1:5000` (CORS is on).
+Last updated: 2026-11-28. Backend: Flask, `http://127.0.0.1:5000` (CORS is on).
 Languages used everywhere: `en` (English), `bn` (Bengali), `ta` (Tamil).
 
-Status: **OCR, Translate, TTS, Audio, Feedback, FAQ and Health are built and tested.**
+Status: **OCR, Translate, TTS, Audio, Feedback, FAQ, Chat, Form processing and Health are built and tested.** The new Chat endpoint (`POST /api/chat`) is in **section 8**, and the new Form processing endpoint (`POST /api/form/process`) is in **section 9** at the end.
 
-The React frontend uses its own URL names (for example `/api/ocr/extract`). Those are built in too: see **section 7** at the end. The frontend code needs no change.
+The React frontend uses its own URL names (for example `/api/ocr/extract`). Those are built in too: see **section 7**. The frontend code needs no change.
 
 ## Error format (all endpoints)
 
@@ -208,7 +208,7 @@ Errors: `missing_question`, `question_too_long`, `unsupported_language`, `bad_re
 }
 ```
 
-Note: the list has 39 entries so far. Entries faq-001 to faq-030 were written from official pages, and faq-031 to faq-039 were added from a source-checked Bengali file by Akansha. All of them still need a human check, and the Bengali and Tamil text still needs a native speaker's check. Entries faq-016 and faq-017 are about Tamil Nadu and exist only in `en` and `ta`; faq-018, faq-019 and faq-031 to faq-039 are about West Bengal and exist only in `en` and `bn`. So `GET /api/faq/questions` returns a different number of questions per language. The `category` of an entry is one of: `certificates`, `identity`, `forms`, `voting`, `travel`, `schemes`, `rights`. More entries will be added.
+Note: the list has 46 entries so far. Entries faq-001 to faq-030 were written from official pages, faq-031 to faq-039 were added from a source-checked Bengali file by Akansha, and faq-040 to faq-046 (Tamil Nadu land records, certificates and e-Sevai) were added on 2026-11-25 from official Tamil Nadu pages. All of them still need a human check, and the Bengali and Tamil text still needs a native speaker's check. Entries faq-016, faq-017 and faq-040 to faq-046 are about Tamil Nadu and exist only in `en` and `ta`; faq-018, faq-019 and faq-031 to faq-039 are about West Bengal and exist only in `en` and `bn`. So `GET /api/faq/questions` returns a different number of questions per language. The `category` of an entry is one of: `certificates`, `identity`, `forms`, `voting`, `travel`, `schemes`, `rights`. More entries will be added.
 
 ---
 
@@ -264,58 +264,152 @@ When nothing matches: `"matched": false`, `"question": null`, `"answer": null`, 
 
 ---
 
-> **Sections 8 and 9 are a DRAFT (21 Nov 2026), proposed by Akansha. Agree the field names with Neharin before building; the frontend will be built against exactly these shapes.**
+## 8. Chat: ask a question, get an answer with sources (RAG chatbot)
 
-## 8. Chat assistant (RAG) — draft
-
-`POST /api/chat` — answers a question using retrieved passages from the knowledge base, and only those.
-
-**Request (JSON)**
+`POST /api/chat` (JSON)
 
 ```json
-{ "question": "পশ্চিমবঙ্গে জন্ম নিবন্ধন কোথায় করব?", "language": "bn",
-  "history": [ { "role": "user", "text": "..." }, { "role": "assistant", "text": "..." } ] }
+{ "question": "How do I apply for a birth certificate?", "language": "en" }
 ```
 
-- `language`: `en`, `bn` or `ta`; the answer comes back in this language.
-- `history` is optional: the last 6 turns at most, oldest first.
+| Field | Required | Notes |
+|---|---|---|
+| `question` | yes | text, max 300 characters |
+| `language` | no | `en`, `bn` or `ta`. Default is `en`. The answer comes back in this language. |
 
-**Answer `200`**
+Success `200` when the answer is found:
 
 ```json
-{ "answer": "...", "language": "bn", "grounded": true, "confidence": 0.82, "fallback": false,
-  "sources": [ { "id": "wb-birth-02", "title": "Birth registration, West Bengal",
-                 "url": "https://...gov.in/...", "snippet": "first 200 characters of the passage used" } ] }
+{
+  "question": "How do I apply for a birth certificate?",
+  "language": "en",
+  "known": true,
+  "answer": "Apply at the local registrar office of the place where the birth happened ...",
+  "sources": [
+    { "faq_id": "faq-001", "question": "How do I apply for a birth certificate?", "score": 0.887, "urls": ["https://..."] }
+  ],
+  "fallback_used": false,
+  "model": "gemini-3-flash-preview",
+  "retrieval_ms": 55,
+  "llm_ms": 3200
+}
 ```
 
-- `grounded: false` when no passage scores above the threshold. `answer` then says, in the requested language, that the assistant has no information on this, and `sources` is `[]`.
-- `fallback: true` when the language model is unavailable and the answer comes from the old FAQ matching (section 5) instead.
-- `confidence`: the top retrieval score, 0 to 1.
+How it works: the server first looks for the best FAQ passages for the question (search by meaning, works in en, bn and ta). If a good passage is found, an AI model (Google Gemini) writes the answer using only those passages. The `sources` are the FAQ entries that were used, so the app can show "Source" links under the answer.
 
-**Errors:** `400 missing_question`, `400 question_too_long` (over 500 characters), `400 unsupported_language`, `503 chat_unavailable`.
+- `known` is `true` when an answer was found. The server decides this, so just use the flag.
+- When nothing matches well, it is still `200`, with `known: false`. `answer` is a short "I could not find this in my information" message **already in the language you sent** (en, bn or ta), so show it as it is. The AI model is not called in this case (`llm_ms` is 0), so nothing invented can appear.
+- `fallback_used` is `true` when the AI model was not reachable. The answer is then the text of the best FAQ entry (not rewritten), and `sources` still has its links. Show it as a normal answer.
+- `score` is 0 to 1 (higher means a closer match). `model`, `retrieval_ms` and `llm_ms` are for testing and can be ignored in the screen.
+- **Speed:** about 2 to 5 seconds per answer. The first question after the server starts can take up to about 6 seconds while the search warms up (the server warms up by itself at start, so start it about 1 minute before a demo). Use a spinner and keep the 60 second timeout.
+- The question text is sent to Google Gemini to write the answer. Do not send personal document text (names, ID numbers) to this endpoint.
+- Compare with `POST /api/faq` (section 5): `/api/faq` returns the stored FAQ answer as it is. `/api/chat` writes a fresh answer from the stored FAQ text and shows the sources.
 
-## 9. Form processing — draft
+Errors (the `code` here is in capital letters):
 
-`POST /api/form/process` — reads a form photo, keeps its layout, and translates each block separately.
+| code | HTTP | Meaning |
+|---|---|---|
+| `INVALID_JSON` | 400 | body is not JSON |
+| `MISSING_QUESTION` | 400 | `question` is missing or empty |
+| `QUESTION_TOO_LONG` | 400 | more than 300 characters |
+| `UNSUPPORTED_LANGUAGE` | 400 | language is not en, bn or ta |
+| `CHAT_FAILED` | 500 | something crashed on the server, ask the user to try again |
 
-**Request (multipart/form-data):** `image` (PNG or JPG, up to 10 MB), `language` (the document's language: `bn`, `ta`, `en`), `target` (translation language, different from `language`).
+---
 
-**Answer `200`**
+## 9. Form processing: read a form image, get lines, boxes and label:value pairs
+
+`POST /api/form/process`
+
+This is separate from section 1 (`/api/ocr`, "text processing"). It reads a photo or scan
+of a form, groups the words into lines, finds label and value pairs, gives each line a
+box (so the frontend can draw it on the image), and can translate every block.
+
+**Request** (`multipart/form-data`)
+
+| Field | Required | Meaning |
+|---|---|---|
+| `image` | yes | png, jpg or jpeg, max 10 MB |
+| `language` | no (default `en`) | language of the form: `en`, `bn` or `ta` |
+| `target_language` | no | `en`, `bn` or `ta`. If given (and different from `language`), every block is translated |
+
+**Response 200**
 
 ```json
-{ "width": 1240, "height": 1754, "language": "bn", "target": "en", "confidence": 0.84,
+{
+  "language": "ta",
+  "target_language": "en",
+  "engine": "tesseract",
+  "line_count": 35,
+  "text": "all lines, one per line",
+  "confidence": 0.766,
+  "confidence_level": "medium",
+  "warning": "Medium confidence: please double-check names, dates and amounts.",
+  "timing_ms": { "ocr": 2716, "translate": 14806 },
   "blocks": [
-    { "id": "b1", "order": 1, "type": "heading", "box": [120, 80, 1000, 64],
-      "text": "জন্ম নিবন্ধনের আবেদন", "translated_text": "Application for birth registration",
-      "confidence": 0.9, "pair": null },
-    { "id": "b2", "order": 2, "type": "label", "box": [120, 220, 260, 40],
-      "text": "নাম", "translated_text": "Name", "confidence": 0.93, "pair": "b3" },
-    { "id": "b3", "order": 3, "type": "value", "box": [400, 220, 600, 40],
-      "text": "...", "translated_text": "...", "confidence": 0.71, "pair": "b2" } ] }
+    {
+      "id": 20,
+      "type": "field",
+      "label": "Name of Mother /",
+      "value": "...",
+      "text": "Name of Mother /: ...",
+      "box": { "x": 33, "y": 364, "w": 115, "h": 12 },
+      "confidence": 0.816,
+      "translated": { "label": "Name of Mother /", "value": "Name" },
+      "translation_error": null
+    },
+    {
+      "id": 1,
+      "type": "text",
+      "label": null,
+      "value": "...",
+      "text": "...",
+      "box": { "x": 40, "y": 49, "w": 52, "h": 7 },
+      "confidence": 0.477,
+      "translated": { "text": "Thittai Parachak" },
+      "translation_error": null
+    }
+  ]
+}
 ```
 
-- `width`, `height`: the uploaded image's size in pixels. `box` is `[x, y, w, h]` in those pixels, so the frontend can draw each translation over its original position.
-- `type`: `heading`, `label`, `value`, `paragraph` or `table_cell`. `pair` links a label to its value (and back).
-- `order`: reading order, 1 first. `translated_text` is `null` if that block's translation failed; the other blocks still return.
+Block fields:
 
-**Errors:** as section 1 (OCR), plus `400 same_language` when `target` equals `language`.
+- `type`: `field` (a label and a value were found on the line) or `text` (a plain line).
+  For a `text` block, `label` is `null`.
+- `box`: pixels in the ORIGINAL image you sent. `x`, `y` = top-left corner, `w` = width, `h` = height.
+- `confidence`: 0 to 1 for this line. The top-level `confidence` is for the whole form.
+  `confidence_level` is `low`, `medium` or `high`. When it is not `high`, `warning` has a short
+  message to show to the user.
+- `translated` and `translation_error` are only there when `target_language` was sent.
+  A `field` block gets `{label, value}`, a `text` block gets `{text}`.
+  `translation_error` is `null` when it worked, or a short message. One failed block does not
+  fail the request.
+
+What is translated, what is not:
+
+- Numbers, dates and IDs (mostly digits) are kept as they are.
+- Lines that are already English, and single symbols, are kept as they are.
+- For a bilingual line (English / Tamil) going to English, only the Tamil words are translated.
+- If a form has too many blocks, the extra ones are skipped with
+  `translation_error: "Skipped: too many blocks on this form"`.
+- The first request after the server starts also loads the translation model, so it is slow.
+  After that, a form with about 35 blocks takes about 15 seconds on the demo laptop (CPU).
+
+**Errors** (always `{ "error": "...", "code": "..." }`, see "Error format")
+
+| HTTP | code | When |
+|---|---|---|
+| 400 | `MISSING_IMAGE` | no `image` field |
+| 400 | `INVALID_FILE_TYPE` | not png, jpg or jpeg |
+| 400 | `UNSUPPORTED_LANGUAGE` | `language` is not en, bn or ta |
+| 400 | `UNSUPPORTED_TARGET` | `target_language` is not en, bn or ta |
+| 400 | `INVALID_IMAGE` | the file is not a valid image |
+| 413 | `FILE_TOO_LARGE` | image bigger than 10 MB |
+| 500 | `FORM_FAILED` | something else went wrong (see `logs/app.log`) |
+
+Example:
+
+```
+curl -X POST http://127.0.0.1:5000/api/form/process -F "image=@form.jpg" -F "language=ta" -F "target_language=en"
+```

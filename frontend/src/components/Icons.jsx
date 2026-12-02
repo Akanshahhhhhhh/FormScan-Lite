@@ -41,3 +41,10 @@ export const IconImage = () => (
     <path d="M20.5 16l-5-5-8.5 8.5" />
   </Svg>
 );
+
+export const IconForm = () => (
+  <Svg>
+    <rect x="4" y="3" width="16" height="18" rx="2" />
+    <path d="M8 8h3M13 8h3M8 12.5h3M13 12.5h3M8 17h8" />
+  </Svg>
+);
