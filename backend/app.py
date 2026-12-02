@@ -49,4 +49,7 @@ if __name__ == '__main__':
     # Flask debug mode starts the app twice; only the real worker should warm up.
     if os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
         threading.Thread(target=warm_up_chatbot, daemon=True).start()
+        # load the translation models too (see services/warmup_service.py)
+        from services.warmup_service import start_warmup
+        start_warmup()
     app.run(debug=True, port=5000)
