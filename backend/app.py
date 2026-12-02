@@ -46,10 +46,16 @@ def warm_up_chatbot():
 
 
 if __name__ == '__main__':
-    # Flask debug mode starts the app twice; only the real worker should warm up.
-    if os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
+    # FORMSCAN_HOST=0.0.0.0 lets a phone on the same Wi-Fi reach the backend.
+    # FORMSCAN_DEBUG=off turns Flask debug mode off (always do this when the
+    # host is 0.0.0.0, because the debug page must not be open on the network).
+    host = os.environ.get('FORMSCAN_HOST', '127.0.0.1')
+    debug = os.environ.get('FORMSCAN_DEBUG', 'on').strip().lower() != 'off'
+    # Debug mode starts the app twice; only the real worker should warm up.
+    # Without debug mode there is only one process, so warm up directly.
+    if (not debug) or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
         threading.Thread(target=warm_up_chatbot, daemon=True).start()
         # load the translation models too (see services/warmup_service.py)
         from services.warmup_service import start_warmup
         start_warmup()
-    app.run(debug=True, port=5000)
+    app.run(host=host, debug=debug, port=5000)
